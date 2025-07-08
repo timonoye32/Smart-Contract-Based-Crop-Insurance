@@ -9,6 +9,13 @@
 (define-constant ERR_POLICY_NOT_ACTIVE (err u107))
 (define-constant ERR_INSUFFICIENT_FUNDS (err u108))
 
+
+(define-constant BASE_PREMIUM_RATE u100)
+(define-constant LOCATION_RISK_MULTIPLIER u150)
+(define-constant CROP_RISK_MULTIPLIER u120)
+(define-constant COVERAGE_SCALING_FACTOR u80)
+(define-constant SEASONAL_ADJUSTMENT_FACTOR u110)
+
 (define-data-var next-policy-id uint u1)
 (define-data-var total-pool-funds uint u0)
 (define-data-var oracle-address principal CONTRACT_OWNER)
@@ -258,4 +265,136 @@
 
 (define-read-only (get-oracle-address)
   (var-get oracle-address)
+)
+
+(define-map location-risk-scores
+  { location: (string-ascii 100) }
+  { risk-score: uint, last-updated: uint }
+)
+
+
+(define-map crop-risk-profiles
+  { crop-type: (string-ascii 50) }
+  { base-risk-score: uint, seasonal-factor: uint }
+)
+
+(define-map premium-calculations
+  { calculation-id: uint }
+  {
+    location: (string-ascii 100),
+    crop-type: (string-ascii 50),
+    coverage-amount: uint,
+    calculated-premium: uint,
+    risk-factors: { location-risk: uint, crop-risk: uint, coverage-risk: uint },
+    calculated-at: uint
+  }
+)
+
+(define-data-var next-calculation-id uint u1)
+
+(define-public (set-location-risk-score (location (string-ascii 100)) (risk-score uint))
+  (begin
+    (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED)
+    (asserts! (<= risk-score u100) (err u109))
+    (map-set location-risk-scores
+      { location: location }
+      { risk-score: risk-score, last-updated: stacks-block-height }
+    )
+    (ok true)
+  )
+)
+
+(define-public (set-crop-risk-profile (crop-type (string-ascii 50)) (base-risk-score uint) (seasonal-factor uint))
+  (begin
+    (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED)
+    (asserts! (<= base-risk-score u100) (err u109))
+    (map-set crop-risk-profiles
+      { crop-type: crop-type }
+      { base-risk-score: base-risk-score, seasonal-factor: seasonal-factor }
+    )
+    (ok true)
+  )
+)
+
+(define-public (calculate-premium (location (string-ascii 100)) (crop-type (string-ascii 50)) (coverage-amount uint))
+  (let
+    (
+      (location-risk (get-location-risk-factor location))
+      (crop-risk (get-crop-risk-factor crop-type))
+      (coverage-risk (get-coverage-risk-factor coverage-amount))
+      (base-premium (/ (* coverage-amount BASE_PREMIUM_RATE) u10000))
+      (risk-adjusted-premium (apply-risk-factors base-premium location-risk crop-risk coverage-risk))
+      (calculation-id (var-get next-calculation-id))
+    )
+    (map-set premium-calculations
+      { calculation-id: calculation-id }
+      {
+        location: location,
+        crop-type: crop-type,
+        coverage-amount: coverage-amount,
+        calculated-premium: risk-adjusted-premium,
+        risk-factors: { location-risk: location-risk, crop-risk: crop-risk, coverage-risk: coverage-risk },
+        calculated-at: stacks-block-height
+      }
+    )
+    (var-set next-calculation-id (+ calculation-id u1))
+    (ok risk-adjusted-premium)
+  )
+)
+
+(define-private (get-location-risk-factor (location (string-ascii 100)))
+  (let
+    (
+      (risk-data (map-get? location-risk-scores { location: location }))
+    )
+    (if (is-some risk-data)
+      (get risk-score (unwrap-panic risk-data))
+      u50
+    )
+  )
+)
+
+(define-private (get-crop-risk-factor (crop-type (string-ascii 50)))
+  (let
+    (
+      (risk-profile (map-get? crop-risk-profiles { crop-type: crop-type }))
+    )
+    (if (is-some risk-profile)
+      (get base-risk-score (unwrap-panic risk-profile))
+      u50
+    )
+  )
+)
+
+(define-private (get-coverage-risk-factor (coverage-amount uint))
+  (if (> coverage-amount u1000000)
+    u80
+    (if (> coverage-amount u500000)
+      u70
+      u60
+    )
+  )
+)
+
+(define-private (apply-risk-factors (base-premium uint) (location-risk uint) (crop-risk uint) (coverage-risk uint))
+  (let
+    (
+      (location-adjustment (/ (* base-premium location-risk) u100))
+      (crop-adjustment (/ (* location-adjustment crop-risk) u100))
+      (final-premium (/ (* crop-adjustment coverage-risk) u100))
+    )
+    final-premium
+  )
+)
+
+(define-read-only (get-location-risk-score (location (string-ascii 100)))
+  (map-get? location-risk-scores { location: location })
+)
+
+(define-read-only (get-crop-risk-profile (crop-type (string-ascii 50)))
+  (map-get? crop-risk-profiles { crop-type: crop-type })
+)
+
+(define-read-only (get-premium-calculation (calculation-id uint))
+  (map-get? premium-calculations { calculation-id: calculation-id })
 )
