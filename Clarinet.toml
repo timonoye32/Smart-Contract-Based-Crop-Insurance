@@ -1,0 +1,37 @@
+[project]
+name = 'Smart-Contract-Based-Crop-Insurance'
+description = ''
+authors = []
+telemetry = true
+cache_dir = '.\.cache'
+requirements = []
+[contracts.Smart-Contract-Based-Crop-Insurance]
+path = 'contracts/Smart-Contract-Based-Crop-Insurance.clar'
+clarity_version = 3
+epoch = 3.1
+
+[contracts.policy-renewal-system]
+path = 'contracts/policy-renewal-system.clar'
+clarity_version = 3
+epoch = 3.1
+
+[contracts.policy-staking-rewards]
+path = 'contracts/policy-staking-rewards.clar'
+clarity_version = 3
+epoch = 3.1
+[contracts.policy-marketplace]
+path = 'contracts/policy-marketplace.clar'
+clarity_version = 3
+epoch = 3.1
+[repl.analysis]
+passes = ['check_checker']
+
+[repl.analysis.check_checker]
+strict = false
+trusted_sender = false
+trusted_caller = false
+callee_filter = false
+
+[repl.remote_data]
+enabled = false
+api_url = 'https://api.hiro.so'
